@@ -1,4 +1,3 @@
-
 """Hybrid occasion-based recommendation engine for Occasio."""
 
 import logging
@@ -18,18 +17,18 @@ logger = logging.getLogger(__name__)
 # exact_terms provide strong signals when an occasion is explicitly mentioned.
 OCCASION_PROFILES: dict[str, dict[str, tuple[str, ...]]] = {
     "birthday": {
-        "related_terms": (
-            "birthday", "birthday gift", "birthday cake",
-            "birthday celebration", "birthday surprise",
-            "personalized birthday present",
-        ),
-        "product_terms": (
-            "birthday", "birthday cake", "balloon",
-            "personalized", "story book", "photo frame",
-            "birthday surprise",
-        ),
-        "exact_terms": ("birthday",),
-        "excluded_terms": ("christmas", "diwali", "holi", "wedding"),
+    "related_terms": (
+        "birthday", "birthday gift", "birthday cake",
+        "birthday surprise", "personalized birthday present",
+        "birthday present",
+    ),
+    "product_terms": (
+        "birthday", "birthday cake", "balloon",
+        "personalized", "story book", "photo frame",
+        "birthday surprise",
+    ),
+    "exact_terms": ("birthday",),
+    "excluded_terms": ("christmas", "diwali", "holi", "wedding"),
     },
     "wedding": {
         "related_terms": (
@@ -45,17 +44,18 @@ OCCASION_PROFILES: dict[str, dict[str, tuple[str, ...]]] = {
         "excluded_terms": ("christmas", "diwali", "holi"),
     },
     "diwali": {
-        "related_terms": (
-            "diwali", "deepavali", "diwali hamper",
-            "diwali dry fruits", "diya", "deepavali decoration",
-            "diwali sweets",
-        ),
-        "product_terms": (
-            "diwali", "deepavali", "diya", "diwali hamper",
-            "diwali dry fruits", "diwali sweets",
-        ),
-        "exact_terms": ("diwali", "deepavali"),
-        "excluded_terms": ("holi", "christmas", "eid"),
+    "related_terms": (
+        "diwali", "deepavali", "diwali hamper",
+        "diwali dry fruits", "diya", "deepavali decoration",
+        "diwali sweets", "dry fruits gift box",
+    ),
+    "product_terms": (
+        "diwali", "deepavali", "diya",
+        "diwali hamper", "diwali dry fruits",
+        "diwali sweets", "gift box", "dry fruits",
+    ),
+    "exact_terms": ("diwali", "deepavali"),
+    "excluded_terms": ("holi", "christmas", "eid"),
     },
     "valentine's day": {
         "related_terms": (
