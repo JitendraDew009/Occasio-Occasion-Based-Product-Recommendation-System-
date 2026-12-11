@@ -26,7 +26,7 @@ function App() {
       try {
         const data = await fetchOccasions();
         setOccasions(data.occasions || []);
-      } catch (err) {
+      } catch {
         setError("Unable to load occasion suggestions.");
       }
     }
