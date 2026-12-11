@@ -1,23 +1,29 @@
+import { useState } from "react";
 
 function ProductCard({ product }) {
+  const [imageFailed, setImageFailed] = useState(false);
+
   const description =
     product.description || "A thoughtful gift for your special occasion.";
+
+  const showPlaceholder = !product.image_url || imageFailed;
 
   return (
     <article className="product-card">
       <div className="product-image-wrapper">
-        {product.image_url ? (
+        {showPlaceholder ? (
+          <div className="product-image-placeholder">
+            <span>✦</span>
+            <p>Image coming soon</p>
+          </div>
+        ) : (
           <img
             src={product.image_url}
             alt={product.title}
             className="product-image"
             loading="lazy"
+            onError={() => setImageFailed(true)}
           />
-        ) : (
-          <div className="product-image-placeholder">
-            <span>✦</span>
-            <p>Image coming soon</p>
-          </div>
         )}
 
         {product.category && (
