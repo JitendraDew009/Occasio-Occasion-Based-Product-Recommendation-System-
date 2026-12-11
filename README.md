@@ -1,4 +1,4 @@
-﻿# Occasio - Occasion-Based Product Recommendation System
+﻿# Occasio - Occasion Based Product Recommendation System
 
 Occasio is an occasion-based product recommendation application that helps users discover relevant products for special moments such as birthdays, weddings, Diwali, Valentine's Day, anniversaries, and office parties.
 
