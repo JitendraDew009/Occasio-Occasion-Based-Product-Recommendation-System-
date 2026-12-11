@@ -461,4 +461,4 @@ AI tools were used as development assistants, not as substitutes for understandi
 
 ## Author
 
-Developed as a take-home assignment for an Occasion-Based Product Recommendation System.
+Developed Occasio an Occasion Based Product Recommendation System by Jitendra Dewangan.
