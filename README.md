@@ -438,7 +438,7 @@ This project uses the following open-source tools and libraries:
 
 Please refer to each project's official documentation and license for details.
 
-AI Assistance Disclosure
+## AI Assistance Disclosure
 
 AI coding assistants, including ChatGPT and GitHub Copilot, were used during development.
 
