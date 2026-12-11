@@ -9,13 +9,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import health, occasions, recommendations
 from app.core.config import get_settings
 
-from app.core.logging import setup_logging
+from app.core.logging import configure_logging
 from app.services.catalog import get_catalog_service
 from app.services.recommender import get_recommendation_service
 
 settings = get_settings()
 
-setup_logging()
+configure_logging()
 
 
 @asynccontextmanager
