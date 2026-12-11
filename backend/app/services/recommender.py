@@ -1,8 +1,9 @@
 
-"""TF-IDF and keyword-based product recommendation engine for Occasio."""
+"""Hybrid occasion-based recommendation engine for Occasio."""
 
 import logging
 import re
+from functools import lru_cache
 from typing import Any
 
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -13,196 +14,314 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 
-# Each occasion has:
-# - related_terms: used to expand the user's search query.
-# - product_terms: product-specific signals for keyword relevance.
+# Specific terms are preferred over broad words such as "gift" or "festival".
+# exact_terms provide strong signals when an occasion is explicitly mentioned.
 OCCASION_PROFILES: dict[str, dict[str, tuple[str, ...]]] = {
     "birthday": {
         "related_terms": (
-            "birthday", "birthday gift", "celebration",
-            "party", "surprise", "cake", "balloon",
-            "personalized gift",
+            "birthday", "birthday gift", "birthday cake",
+            "birthday celebration", "birthday surprise",
+            "personalized birthday present",
         ),
         "product_terms": (
-            "birthday", "cake", "balloon", "celebration",
-            "party", "surprise", "personalized",
+            "birthday", "birthday cake", "balloon",
+            "personalized", "story book", "photo frame",
+            "birthday surprise",
         ),
+        "exact_terms": ("birthday",),
+        "excluded_terms": ("christmas", "diwali", "holi", "wedding"),
     },
     "wedding": {
         "related_terms": (
-            "wedding", "marriage", "bride", "groom",
-            "wedding gift", "couple gift", "engagement",
-            "anniversary", "celebration",
+            "wedding", "marriage", "bride and groom",
+            "wedding present", "couple keepsake",
+            "engagement celebration",
         ),
         "product_terms": (
             "wedding", "bride", "groom", "marriage",
-            "couple", "engagement",
+            "engagement", "couple", "newlyweds",
         ),
+        "exact_terms": ("wedding", "marriage"),
+        "excluded_terms": ("christmas", "diwali", "holi"),
     },
     "diwali": {
         "related_terms": (
-            "diwali", "deepavali", "festival of lights",
-            "festive gift", "festival", "diyas",
-            "decorations", "sweets", "celebration",
+            "diwali", "deepavali", "diwali hamper",
+            "diwali dry fruits", "diya", "deepavali decoration",
+            "diwali sweets",
         ),
         "product_terms": (
-            "diwali", "deepavali", "diyas", "festive",
-            "festival", "lights",
+            "diwali", "deepavali", "diya", "diwali hamper",
+            "diwali dry fruits", "diwali sweets",
         ),
+        "exact_terms": ("diwali", "deepavali"),
+        "excluded_terms": ("holi", "christmas", "eid"),
     },
     "valentine's day": {
         "related_terms": (
-            "valentine", "valentine's day", "love",
-            "romantic gift", "couple gift", "roses",
-            "chocolate", "anniversary",
+            "valentine's day", "valentine", "romantic present",
+            "couple gift", "roses", "love keepsake",
+            "chocolate for valentine",
         ),
         "product_terms": (
-            "valentine", "love", "romantic", "couple",
-            "rose", "chocolate",
+            "valentine", "romantic", "couple", "rose",
+            "love", "chocolate", "forever rose",
         ),
+        "exact_terms": ("valentine", "valentine's day"),
+        "excluded_terms": ("christmas", "diwali", "holi"),
     },
     "office party": {
         "related_terms": (
             "office party", "corporate event",
-            "work celebration", "team celebration",
-            "colleague gift", "corporate gift",
-            "office", "professional",
+            "colleague appreciation", "team celebration",
+            "professional accessories", "office stationery",
         ),
         "product_terms": (
             "office", "corporate", "colleague",
-            "professional", "team",
+            "professional", "stationery", "executive",
+            "team",
         ),
+        "exact_terms": ("office party", "corporate event"),
+        "excluded_terms": ("wedding", "valentine", "baby shower"),
     },
     "anniversary": {
         "related_terms": (
-            "anniversary", "relationship", "couple",
-            "romantic gift", "love", "celebration",
-            "personalized gift",
+            "anniversary", "relationship milestone",
+            "couple keepsake", "romantic present",
+            "personalized anniversary present",
         ),
         "product_terms": (
             "anniversary", "couple", "romantic",
-            "love", "relationship", "personalized",
+            "relationship", "personalized", "love",
         ),
+        "exact_terms": ("anniversary",),
+        "excluded_terms": ("christmas", "diwali", "holi"),
     },
     "housewarming": {
         "related_terms": (
-            "housewarming", "new home", "home gift",
-            "home decor", "interior decoration",
-            "kitchen", "home accessories",
+            "housewarming", "new home", "home decoration",
+            "home accessories", "interior decor",
+            "kitchen accessories",
         ),
         "product_terms": (
-            "housewarming", "home", "decor",
-            "decoration", "kitchen", "interior",
+            "housewarming", "new home", "home decor",
+            "decoration", "interior", "kitchen",
         ),
+        "exact_terms": ("housewarming", "new home"),
+        "excluded_terms": ("valentine", "wedding"),
     },
     "christmas": {
         "related_terms": (
-            "christmas", "xmas", "holiday gift",
-            "festive gift", "winter celebration",
-            "christmas decoration", "santa",
+            "christmas", "xmas", "christmas decoration",
+            "christmas hamper", "holiday season",
+            "christmas present",
         ),
         "product_terms": (
-            "christmas", "xmas", "holiday",
-            "festive", "santa", "winter",
+            "christmas", "xmas", "santa",
+            "christmas decoration", "christmas hamper",
         ),
+        "exact_terms": ("christmas", "xmas"),
+        "excluded_terms": ("diwali", "holi", "eid"),
     },
     "mother's day": {
         "related_terms": (
-            "mother's day", "mom", "mother",
-            "thank you gift", "appreciation",
-            "flowers", "personalized gift",
+            "mother's day", "mothers day", "mom appreciation",
+            "mother appreciation", "personalized present",
+            "flowers for mother",
         ),
         "product_terms": (
-            "mother", "mom", "appreciation",
-            "personalized", "flower",
+            "mother's day", "mothers day", "mother",
+            "mom", "appreciation", "personalized",
         ),
+        "exact_terms": ("mother's day", "mothers day"),
+        "excluded_terms": ("father's day", "christmas"),
     },
     "father's day": {
         "related_terms": (
-            "father's day", "dad", "father",
-            "thank you gift", "appreciation",
-            "personalized gift", "accessories",
+            "father's day", "fathers day", "dad appreciation",
+            "father appreciation", "personalized present",
+            "accessories for father",
         ),
         "product_terms": (
-            "father", "dad", "appreciation",
-            "personalized", "accessories",
+            "father's day", "fathers day", "father",
+            "dad", "appreciation", "personalized",
         ),
+        "exact_terms": ("father's day", "fathers day"),
+        "excluded_terms": ("mother's day", "christmas"),
     },
     "raksha bandhan": {
         "related_terms": (
-            "raksha bandhan", "rakhi", "brother",
-            "sister", "sibling gift", "festival",
-            "traditional gift",
+            "raksha bandhan", "rakhi", "sibling present",
+            "brother and sister", "rakhi celebration",
         ),
         "product_terms": (
-            "rakhi", "raksha bandhan", "brother",
-            "sister", "sibling",
+            "raksha bandhan", "rakhi", "sibling",
+            "brother", "sister",
         ),
+        "exact_terms": ("raksha bandhan", "rakhi"),
+        "excluded_terms": ("christmas", "valentine"),
     },
     "graduation": {
         "related_terms": (
-            "graduation", "graduate", "achievement",
-            "success", "congratulations", "celebration",
-            "graduation gift",
+            "graduation", "graduate achievement",
+            "graduation celebration", "congratulations",
+            "graduation keepsake",
         ),
         "product_terms": (
             "graduation", "graduate", "achievement",
-            "success", "congratulations",
+            "congratulations", "graduation keepsake",
         ),
+        "exact_terms": ("graduation", "graduate"),
+        "excluded_terms": ("christmas", "diwali"),
     },
     "baby shower": {
         "related_terms": (
-            "baby shower", "new baby", "baby gift",
-            "newborn", "parenthood", "celebration",
-            "baby accessories",
+            "baby shower", "newborn present",
+            "new baby", "baby accessories",
+            "parenthood celebration",
         ),
         "product_terms": (
             "baby shower", "newborn", "baby",
             "parenthood",
         ),
+        "exact_terms": ("baby shower", "newborn"),
+        "excluded_terms": ("wedding", "valentine"),
     },
     "eid": {
         "related_terms": (
             "eid", "eid al-fitr", "eid al-adha",
-            "festival", "festive gift", "celebration",
-            "sweets", "traditional gift",
+            "eid celebration", "eid sweets",
+            "eid decoration",
         ),
         "product_terms": (
-            "eid", "festive", "festival",
-            "celebration", "traditional",
+            "eid", "eid al-fitr", "eid al-adha",
+            "ramadan", "eid sweets",
         ),
+        "exact_terms": ("eid", "eid al-fitr", "eid al-adha"),
+        "excluded_terms": ("christmas", "diwali", "holi"),
+    },
+    "holi": {
+        "related_terms": (
+            "holi", "festival of colors", "holi celebration",
+            "holi colors", "holi decoration",
+        ),
+        "product_terms": (
+            "holi", "festival of colors", "holi colors",
+        ),
+        "exact_terms": ("holi",),
+        "excluded_terms": ("diwali", "christmas", "eid"),
     },
 }
 
 
+# Broad words do not provide useful evidence for an unknown occasion.
+GENERIC_QUERY_TERMS = {
+    "gift", "gifts", "present", "presents", "celebration",
+    "party", "event", "special", "festival", "festive",
+    "occasion", "surprise", "for", "the", "and", "a",
+}
+
+
 def _normalize_text(value: str) -> str:
-    """Normalize text for consistent occasion matching."""
+    """Normalize text for consistent matching."""
     return re.sub(r"\s+", " ", value.strip().lower())
 
 
 def _contains_term(text: str, term: str) -> bool:
-    """Check for a whole-word or whole-phrase match."""
+    """Match a complete word or phrase, not a partial substring."""
     pattern = rf"(?<!\w){re.escape(term.lower())}(?!\w)"
     return re.search(pattern, text) is not None
 
 
 def _get_occasion_profile(
     occasion: str,
-) -> dict[str, tuple[str, ...]]:
-    """Find the closest curated occasion profile, if one exists."""
-    normalized_occasion = _normalize_text(occasion)
+) -> dict[str, tuple[str, ...]] | None:
+    """Return a known occasion profile, or None for an unknown occasion."""
+    return OCCASION_PROFILES.get(_normalize_text(occasion))
 
-    if normalized_occasion in OCCASION_PROFILES:
-        return OCCASION_PROFILES[normalized_occasion]
 
-    return {
-        "related_terms": (normalized_occasion,),
-        "product_terms": (normalized_occasion,),
-    }
+def _get_distinctive_query_terms(occasion: str) -> tuple[str, ...]:
+    """Extract meaningful words from an unrecognized occasion."""
+    words = re.findall(r"[a-z0-9]+", _normalize_text(occasion))
+
+    return tuple(
+        word for word in words
+        if word not in GENERIC_QUERY_TERMS and len(word) > 1
+    )
+
+
+def _calculate_keyword_score(
+    product_text: str,
+    profile: dict[str, tuple[str, ...]],
+) -> tuple[float, list[str], bool]:
+    """Calculate keyword relevance and detect exact occasion mentions."""
+    product_terms = profile["product_terms"]
+
+    matched_terms = [
+        term for term in product_terms
+        if _contains_term(product_text, term)
+    ]
+
+    exact_match = any(
+        _contains_term(product_text, term)
+        for term in profile["exact_terms"]
+    )
+
+    if exact_match:
+        return 1.0, matched_terms, True
+
+    if not matched_terms:
+        return 0.0, [], False
+
+    # One specific match gives partial credit; multiple matches give more.
+    keyword_score = min(len(matched_terms) / 2.0, 1.0)
+
+    return keyword_score, matched_terms, False
+
+
+def _calculate_diversity_penalty(
+    candidate: dict[str, Any],
+    selected: list[dict[str, Any]],
+) -> float:
+    """Penalize repeated categories and highly similar product titles."""
+    penalty = 0.0
+
+    candidate_category = candidate["category"]
+    category_count = sum(
+        item["category"] == candidate_category
+        for item in selected
+    )
+
+    if category_count >= 2:
+        penalty += 0.10
+    elif category_count == 1:
+        penalty += 0.035
+
+    candidate_words = set(
+        re.findall(r"[a-z0-9]+", candidate["title"].lower())
+    )
+
+    for item in selected:
+        selected_words = set(
+            re.findall(r"[a-z0-9]+", item["title"].lower())
+        )
+
+        if not candidate_words or not selected_words:
+            continue
+
+        union = candidate_words | selected_words
+        overlap = candidate_words & selected_words
+        title_similarity = len(overlap) / len(union)
+
+        if title_similarity >= 0.5:
+            penalty += 0.08
+            break
+
+    return penalty
 
 
 class RecommendationService:
-    """Rank eligible products using TF-IDF and curated keyword signals."""
+    """Rank products using text similarity and occasion-specific signals."""
 
     def __init__(self) -> None:
         self.settings = get_settings()
@@ -215,7 +334,7 @@ class RecommendationService:
         self,
         products: list[dict[str, Any]],
     ) -> None:
-        """Build the TF-IDF product index only when the catalog changes."""
+        """Build or refresh the TF-IDF index when the catalog changes."""
         signature = tuple(
             (
                 str(product.get("product_id", "")),
@@ -249,9 +368,8 @@ class RecommendationService:
         try:
             product_matrix = vectorizer.fit_transform(documents)
         except ValueError:
-            # This can happen if every product document is empty.
             logger.warning(
-                "Unable to build TF-IDF index: catalog has no usable text."
+                "TF-IDF index could not be built: no usable product text."
             )
             self.vectorizer = None
             self.product_matrix = None
@@ -265,30 +383,36 @@ class RecommendationService:
         self.index_signature = signature
 
         logger.info(
-            "TF-IDF index built for %d products with %d features.",
+            "TF-IDF index built for %d products and %d features.",
             len(products),
             len(vectorizer.get_feature_names_out()),
         )
 
-    @staticmethod
-    def _calculate_keyword_score(
-        product_text: str,
-        product_terms: tuple[str, ...],
-    ) -> tuple[float, list[str]]:
-        """Calculate keyword coverage and return the matched terms."""
-        matched_terms = [
-            term
-            for term in product_terms
-            if _contains_term(product_text, term)
-        ]
+    def _select_diverse_results(
+        self,
+        candidates: list[dict[str, Any]],
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Select high-relevance results while discouraging repetition."""
+        remaining = candidates.copy()
+        selected: list[dict[str, Any]] = []
 
-        if not matched_terms:
-            return 0.0, []
+        while remaining and len(selected) < limit:
+            best_candidate = max(
+                remaining,
+                key=lambda candidate: (
+                    candidate["score"]
+                    - _calculate_diversity_penalty(
+                        candidate,
+                        selected,
+                    )
+                ),
+            )
 
-        # One matched term gives partial credit; two or more give full credit.
-        keyword_score = min(len(matched_terms) / 2, 1.0)
+            selected.append(best_candidate)
+            remaining.remove(best_candidate)
 
-        return keyword_score, matched_terms
+        return selected
 
     def recommend(
         self,
@@ -296,7 +420,7 @@ class RecommendationService:
         products: list[dict[str, Any]],
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Return products ranked by their relevance to an occasion."""
+        """Return ranked, diverse recommendations for an occasion."""
         cleaned_occasion = _normalize_text(occasion)
 
         if not cleaned_occasion or not products:
@@ -307,13 +431,35 @@ class RecommendationService:
             if limit is not None
             else self.settings.recommendation_limit
         )
-
         result_limit = max(1, min(result_limit, 50))
 
         profile = _get_occasion_profile(cleaned_occasion)
 
+        # Unknown occasions must contain at least one meaningful query term.
+        if profile is None:
+            distinctive_terms = _get_distinctive_query_terms(
+                cleaned_occasion
+            )
+
+            if not distinctive_terms:
+                logger.info(
+                    "No distinctive terms found for unknown occasion '%s'.",
+                    cleaned_occasion,
+                )
+                return []
+
+            related_terms = distinctive_terms
+            product_terms = distinctive_terms
+            exact_terms: tuple[str, ...] = ()
+            excluded_terms: tuple[str, ...] = ()
+        else:
+            related_terms = profile["related_terms"]
+            product_terms = profile["product_terms"]
+            exact_terms = profile["exact_terms"]
+            excluded_terms = profile["excluded_terms"]
+
         expanded_query = " ".join(
-            (cleaned_occasion, *profile["related_terms"])
+            (cleaned_occasion, *related_terms)
         )
 
         self._ensure_index(products)
@@ -328,32 +474,67 @@ class RecommendationService:
             self.product_matrix,
         ).flatten()
 
-        ranked_products: list[dict[str, Any]] = []
+        candidates: list[dict[str, Any]] = []
 
         for index, product in enumerate(self.indexed_products):
             product_text = _normalize_text(
                 str(product.get("searchable_text", ""))
             )
 
-            keyword_score, matched_terms = (
-                self._calculate_keyword_score(
-                    product_text,
-                    profile["product_terms"],
-                )
+            # Avoid recommending a product explicitly associated with
+            # a conflicting occasion unless it also names the target.
+            has_exact_match = any(
+                _contains_term(product_text, term)
+                for term in exact_terms
             )
+
+            has_conflict = any(
+                _contains_term(product_text, term)
+                for term in excluded_terms
+            )
+
+            if has_conflict and not has_exact_match:
+                continue
+
+            matched_terms = [
+                term for term in product_terms
+                if _contains_term(product_text, term)
+            ]
+
+            if profile is None:
+                # Unknown occasions need at least one distinctive word
+                # to appear in the product text.
+                if not matched_terms:
+                    continue
+
+                keyword_score = min(
+                    len(matched_terms) / 2.0,
+                    1.0,
+                )
+                exact_match = False
+            else:
+                keyword_score, matched_terms, exact_match = (
+                    _calculate_keyword_score(
+                        product_text,
+                        profile,
+                    )
+                )
 
             similarity_score = float(similarities[index])
 
-            # The combined score is a relevance ranking signal, not a probability.
+            # Exact occasion mentions receive a stronger keyword signal.
             final_score = (
-                0.75 * similarity_score
-                + 0.25 * keyword_score
+                0.65 * similarity_score
+                + 0.35 * keyword_score
             )
+
+            if exact_match:
+                final_score = min(final_score + 0.10, 1.0)
 
             if final_score < self.settings.min_relevance_score:
                 continue
 
-            ranked_products.append(
+            candidates.append(
                 {
                     "product_id": product["product_id"],
                     "title": product["title"],
@@ -366,15 +547,18 @@ class RecommendationService:
 
             logger.debug(
                 "Product '%s': similarity=%.4f, keyword=%.4f, "
-                "final=%.4f, matched_terms=%s",
+                "exact_match=%s, final=%.4f, matched_terms=%s",
                 product["title"],
                 similarity_score,
                 keyword_score,
+                exact_match,
                 final_score,
                 matched_terms,
             )
 
-        ranked_products.sort(
+        # First sort by relevance. Diversity selection then balances
+        # relevance with category and title repetition.
+        candidates.sort(
             key=lambda item: (
                 item["score"],
                 item["title"].lower(),
@@ -382,17 +566,22 @@ class RecommendationService:
             reverse=True,
         )
 
-        recommendations = ranked_products[:result_limit]
+        recommendations = self._select_diverse_results(
+            candidates,
+            result_limit,
+        )
 
         logger.info(
-            "Generated %d recommendations for occasion '%s'.",
+            "Generated %d recommendations for '%s' from %d candidates.",
             len(recommendations),
             cleaned_occasion,
+            len(candidates),
         )
 
         return recommendations
 
 
+@lru_cache(maxsize=1)
 def get_recommendation_service() -> RecommendationService:
-    """Return a recommendation service instance."""
+    """Return a cached recommendation service instance."""
     return RecommendationService()
