@@ -567,8 +567,14 @@ class RecommendationService:
         )
 
         recommendations = self._select_diverse_results(
-            candidates,
-            result_limit,
+        candidates,
+        result_limit,
+        )
+
+        # Keep the displayed relevance scores in descending order.
+        recommendations.sort(
+        key=lambda item: item["score"],
+        reverse=True,
         )
 
         logger.info(
