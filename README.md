@@ -31,6 +31,354 @@ Occasio displays ranked product recommendations based on the selected occasion, 
 ![Occasio Recommendation Results](screenshots/recommendation-results.png)
 
 
+
+## System Design & Architecture
+
+Occasio follows a modular, layered client-server architecture that separates the presentation layer, API layer, recommendation logic, and data management.
+
+The architecture is designed around simplicity, maintainability, explainability, and efficient product retrieval without unnecessary infrastructure.
+
+### 1. High-Level Architecture (HLD)
+
+```mermaid
+flowchart TB
+    U["User / Browser"]
+
+    subgraph Frontend["Presentation Layer - React + Vite"]
+        UI["Occasion Search Interface"]
+        API["API Client"]
+        PC["Product Cards and Results"]
+    end
+
+    subgraph Backend["Application Layer - FastAPI"]
+        R["REST API Router"]
+        V["Pydantic Validation"]
+        H["Health Endpoint"]
+        O["Occasions Endpoint"]
+        RE["Recommendations Endpoint"]
+    end
+
+    subgraph Services["Business Logic Layer"]
+        CS["Catalog Service"]
+        RS["Recommendation Service"]
+        TF["TF-IDF Vectorizer"]
+        CO["Cosine Similarity"]
+        KM["Keyword Matching"]
+        HR["Hybrid Scoring"]
+        DR["Diversity and Ranking"]
+    end
+
+    subgraph Data["Data Layer"]
+        JSON[("Product Catalog - JSON")]
+        CACHE[("In-Memory Catalog and TF-IDF Index")]
+    end
+
+    U --> UI
+    UI --> API
+    API -->|"HTTP / JSON"| R
+
+    R --> H
+    R --> O
+    R --> V
+    V --> RE
+
+    RE --> CS
+    RE --> RS
+
+    JSON --> CS
+    CS --> CACHE
+    CACHE --> RS
+
+    RS --> TF
+    TF --> CO
+    RS --> KM
+    CO --> HR
+    KM --> HR
+    HR --> DR
+
+    DR -->|"Ranked Results"| RE
+    RE -->|"JSON Response"| API
+    API --> PC
+    PC --> U
+
+    classDef frontend fill:#0891b2,color:#fff,stroke:#0e7490
+    classDef backend fill:#15803d,color:#fff,stroke:#166534
+    classDef engine fill:#7c3aed,color:#fff,stroke:#6d28d9
+    classDef data fill:#b45309,color:#fff,stroke:#92400e
+
+    class UI,API,PC frontend
+    class R,V,H,O,RE backend
+    class CS,RS,TF,CO,KM,HR,DR engine
+    class JSON,CACHE data
+```
+
+### 2. Architecture Components
+
+| Layer | Component | Responsibility |
+|---|---|---|
+| Presentation | React + Vite | User interface, search, product cards and application state |
+| Communication | REST API | HTTP requests and JSON responses |
+| Application | FastAPI | API routing and request processing |
+| Validation | Pydantic | Request and response schema validation |
+| Business Logic | Catalog Service | Product filtering, normalization and category inference |
+| Intelligence | Recommendation Service | Product relevance calculation and ranking |
+| Text Processing | TF-IDF | Numerical representation of product text |
+| Similarity | Cosine Similarity | Textual relevance measurement |
+| Domain Knowledge | Keyword Profiles | Occasion-specific relevance signals |
+| Storage | JSON Catalog | Local product data storage |
+| Optimization | In-Memory Index | Reuse of catalog data and vectorized product features |
+| Testing | Pytest | Automated backend verification |
+
+### 3. Recommendation Engine Pipeline
+
+```mermaid
+flowchart TD
+    A["User Enters Occasion"]
+    B["Validate Request"]
+    C["Normalize Occasion"]
+    D["Load Occasion Keyword Profile"]
+    E["Retrieve Indexed Product Catalog"]
+    F["Transform Query using TF-IDF"]
+    G["Calculate Cosine Similarity"]
+    H["Calculate Keyword Match Score"]
+    I["Combine Hybrid Scores"]
+    J["Apply Exact Occasion Boost"]
+    K["Filter Low-Relevance Products"]
+    L["Apply Diversity-Aware Selection"]
+    M["Sort and Select Top-K Products"]
+    N["Return Ranked Recommendations"]
+
+    A --> B --> C
+    C --> D
+    C --> F
+    E --> G
+    F --> G
+    D --> H
+    E --> H
+    G --> I
+    H --> I
+    I --> J --> K --> L --> M --> N
+```
+
+The recommendation pipeline combines statistical text similarity with domain-specific knowledge to generate relevant and explainable product recommendations.
+
+### 4. Request Lifecycle - Sequence Diagram
+
+```mermaid
+sequenceDiagram
+    autonumber
+
+    actor User
+    participant React as React Frontend
+    participant API as FastAPI
+    participant Catalog as Catalog Service
+    participant Engine as Recommendation Engine
+    participant Index as In-Memory Index
+
+    User->>React: Enter occasion
+    React->>React: Show loading state
+    React->>API: POST /api/v1/recommendations/
+    API->>API: Validate request using Pydantic
+
+    alt Valid request
+        API->>Catalog: Retrieve eligible products
+        Catalog-->>API: Normalized product catalog
+
+        API->>Engine: Generate recommendations
+        Engine->>Index: Access product feature vectors
+        Index-->>Engine: Cached TF-IDF vectors
+
+        Engine->>Engine: Transform occasion query
+        Engine->>Engine: Calculate cosine similarity
+        Engine->>Engine: Apply keyword matching
+        Engine->>Engine: Calculate hybrid relevance
+        Engine->>Engine: Apply diversity and ranking
+
+        Engine-->>API: Ranked product recommendations
+        API-->>React: HTTP 200 - JSON response
+        React-->>User: Display results or empty state
+
+    else Invalid request
+        API-->>React: HTTP 422 - Validation error
+        React-->>User: Display error message
+    end
+```
+
+### 5. Low-Level Design (LLD)
+
+The backend is organized into independent modules with clearly defined responsibilities.
+
+```mermaid
+flowchart TD
+    MAIN["main.py - Application Entry Point"]
+
+    MAIN --> CONFIG["core/config.py"]
+    MAIN --> LOG["core/logging.py"]
+    MAIN --> HEALTH["api/routes/health.py"]
+    MAIN --> OCC["api/routes/occasions.py"]
+    MAIN --> REC["api/routes/recommendations.py"]
+
+    REC --> SCHEMA["models/schemas.py"]
+    REC --> CAT["services/catalog.py"]
+    REC --> ENG["services/recommender.py"]
+
+    CAT --> DATA[("data/products.json")]
+    ENG --> SK["Scikit-learn"]
+    ENG --> NP["NumPy"]
+
+    subgraph Tests["Automated Testing"]
+        T1["test_catalog.py"]
+        T2["test_recommender.py"]
+        T3["test_api.py"]
+    end
+
+    T1 -.-> CAT
+    T2 -.-> ENG
+    T3 -.-> REC
+```
+
+This separation allows catalog processing, recommendation logic, API handling, and configuration to be maintained and tested independently.
+
+### 6. Application Startup and Indexing
+
+```mermaid
+flowchart LR
+    A["FastAPI Startup"]
+    B["Load JSON Catalog"]
+    C["Filter Active and Approved Products"]
+    D["Normalize Product Information"]
+    E["Build Searchable Text"]
+    F["Fit TF-IDF Vectorizer"]
+    G["Store Product Vectors in Memory"]
+    H["Ready to Serve Requests"]
+
+    A --> B --> C --> D --> E --> F --> G --> H
+```
+
+The application prepares the product catalog and recommendation index during startup.
+
+This avoids rebuilding the complete TF-IDF index for every recommendation request when the catalog remains unchanged.
+
+### 7. Architectural Design Decisions
+
+| Decision | Reason |
+|---|---|
+| Layered architecture | Separation of concerns and maintainability |
+| Modular backend | Independent development and testing of services |
+| REST API | Clear communication between frontend and backend |
+| TF-IDF instead of an LLM | Lightweight, explainable and locally executable |
+| Hybrid recommendation scoring | Combines textual similarity with occasion-specific knowledge |
+| JSON instead of a database | Appropriate for the current catalog size and assignment scope |
+| In-memory indexing | Reduces repeated catalog processing and vectorization |
+| Diversity-aware selection | Reduces repetitive product recommendations |
+| Pydantic validation | Ensures consistent API input and output |
+| Image fallback | Maintains usability when source image URLs are unavailable |
+
+### 8. Reliability and Error Handling
+
+The application includes the following reliability mechanisms:
+
+- Request validation using Pydantic.
+- Filtering of inactive and unapproved products.
+- Centralized backend logging.
+- API error handling.
+- Frontend loading, error and empty states.
+- Graceful fallback for unavailable product images.
+- Automated catalog, recommendation and API tests.
+- Health check endpoint for service availability.
+
+### 9. Performance Considerations
+
+The current implementation focuses on efficient retrieval for a relatively small product catalog.
+
+- Product preprocessing is performed during catalog loading.
+- TF-IDF product vectors are reused across recommendation requests.
+- Query vectors are generated at request time.
+- Sparse vector representations reduce unnecessary memory usage.
+- Recommendation limits control response size.
+- No external LLM or embedding API calls are required.
+
+The current recommendation engine performs similarity comparisons against the indexed product catalog.
+
+Actual latency and throughput depend on catalog size, hardware and deployment configuration.
+
+### 10. Future Scalable Architecture
+
+The following diagram represents a proposed future architecture for larger catalogs and higher traffic. These components are not part of the current implementation.
+
+```mermaid
+flowchart TB
+    U["Users"]
+    CDN["CDN / Hosted Frontend"]
+    LB["Load Balancer"]
+
+    subgraph API["Application Services"]
+        A1["FastAPI Instance 1"]
+        A2["FastAPI Instance 2"]
+    end
+
+    subgraph Intelligence["Recommendation Services"]
+        E["Embedding Model"]
+        R["Hybrid Retrieval and Ranking"]
+    end
+
+    subgraph Storage["Data Infrastructure"]
+        REDIS[("Redis Cache")]
+        PG[("PostgreSQL")]
+        Q[("Vector Database")]
+        OBJ[("Object Storage")]
+    end
+
+    MON["Monitoring and Observability"]
+    WORKER["Background Indexing Worker"]
+
+    U --> CDN --> LB
+    LB --> A1
+    LB --> A2
+
+    A1 --> R
+    A2 --> R
+
+    R --> REDIS
+    R --> E
+    R --> Q
+    R --> PG
+
+    PG --> WORKER
+    WORKER --> E
+    E --> Q
+
+    CDN --> OBJ
+
+    A1 -.-> MON
+    A2 -.-> MON
+    R -.-> MON
+```
+
+Potential future improvements include:
+
+- PostgreSQL for persistent product management.
+- Redis for distributed recommendation caching.
+- Sentence embeddings for semantic retrieval.
+- Qdrant or another vector database for larger catalogs.
+- Background workers for incremental product indexing.
+- Horizontal scaling of API instances.
+- Object storage and CDN for reliable image delivery.
+- Recommendation evaluation using Precision@K, Recall@K and NDCG@K.
+- Monitoring, structured metrics and distributed tracing.
+
+The current implementation intentionally avoids these additional components to keep the system appropriate for the assignment requirements.
+
+### 11. Architecture References
+
+- [FastAPI Documentation](https://fastapi.tiangolo.com/)
+- [React Documentation](https://react.dev/)
+- [Scikit-learn TF-IDF Vectorizer](https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.TfidfVectorizer.html)
+- [Cosine Similarity](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.pairwise.cosine_similarity.html)
+- [Pydantic Documentation](https://docs.pydantic.dev/)
+- [Mermaid Documentation](https://mermaid.js.org/)
+
+
 ## Technology Stack
 
 | Layer | Technology |
